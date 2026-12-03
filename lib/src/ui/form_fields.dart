@@ -191,3 +191,94 @@ class PriorityPicker extends StatelessWidget {
     );
   }
 }
+
+// the confirmation every ticketing action uses: the app's card color, fonts
+// and accent instead of Material's stock dialog. one filled button for the
+// action (red when it undoes work, like cancelling or deleting) and a quiet
+// "Keep" beside it. subject names what it acts on, e.g. the job's name.
+Future<bool> showTicketingConfirm(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String action,
+  String? subject,
+  IconData? icon,
+  bool danger = false,
+  Key actionKey = const Key('popup-confirm'),
+}) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (context) {
+      final style = FormStyle.of(context);
+      final theme = style.theme;
+      final color = danger ? Colors.redAccent : style.accent;
+      final body = style.text.color ?? theme.hintColor;
+      return Dialog(
+        backgroundColor: theme.cardColor,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(24),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.22)),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: 0.16)),
+                  child: Icon(icon ?? (danger ? Icons.warning_amber_rounded : Icons.help_outline),
+                      size: 20, color: color),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const SizedBox(height: 7),
+                    Text(title, style: style.text.copyWith(fontSize: 17, fontWeight: FontWeight.w700)),
+                    if (subject != null && subject.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(subject, style: style.muted),
+                    ],
+                    const SizedBox(height: 12),
+                    Text(message, style: style.text.copyWith(color: body.withValues(alpha: 0.85), height: 1.4)),
+                  ]),
+                ),
+              ]),
+              const SizedBox(height: 22),
+              Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: [
+                TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: body,
+                    minimumSize: const Size(44, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    textStyle: style.text.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Keep'),
+                ),
+                FilledButton(
+                  key: actionKey,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: color,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(44, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    textStyle: style.text.copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: () => Navigator.pop(context, true),
+                  child: Text(action),
+                ),
+              ]),
+            ]),
+          ),
+        ),
+      );
+    },
+  );
+  return result ?? false;
+}

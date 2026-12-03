@@ -136,7 +136,7 @@ void main() {
         find.textContaining('Fingertip (need 2, 1 on hand)'), findsOneWidget);
     expect(
         tester
-            .widget<TextButton>(find.byKey(const Key('popup-claim')))
+            .widget<ButtonStyleButton>(find.byKey(const Key('popup-claim')))
             .onPressed,
         isNull);
     await store.update({'inventory/tip/stock': 2});
@@ -273,7 +273,8 @@ void main() {
     }
   });
 
-  testWidgets('remade links open the remake with used parts and defects',
+  testWidgets(
+      'remade links open the remake in the same popup, with used parts and defects',
       (tester) async {
     final job = await create();
     await as(claimer).claim(job.jobId);
@@ -281,20 +282,79 @@ void main() {
         defects: {'tip': const Defect(count: 1, reason: 'Cracked joint')});
     await open(tester, quality, job.jobId);
     expect(find.byKey(const Key('popup-create-remake')), findsNothing);
+    expect(find.textContaining('Cracked joint'), findsOneWidget,
+        reason: 'the failed job shows it in its Failure section');
     await tap(tester, 'popup-remade-as');
+    // the content swapped in place: still one dialog, one popup
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.byType(JobPopup), findsOneWidget);
+    expect(tester.widget<JobPopup>(find.byType(JobPopup)).jobId, remake.jobId);
     expect(find.text('Remake'), findsOneWidget);
     expect(find.text('Remake of ${job.jobId}'), findsOneWidget);
-    expect(find.text(remake.jobId), findsOneWidget);
     await tester.drag(
-        find.byKey(const Key('popup-details')).last, const Offset(0, -500));
+        find.byKey(const Key('popup-details')), const Offset(0, -500));
     await tester.pumpAndSettle();
     expect(find.text('Parts used by the original'), findsOneWidget);
-    // the failed job's popup underneath shows it too, in its Failure section
-    expect(
-        find.descendant(
-            of: find.byType(JobPopup).last,
-            matching: find.textContaining('Cracked joint')),
-        findsOneWidget);
+  });
+
+  group('moving between related jobs', () {
+    late Job original;
+    late Job remake;
+    setUp(() async {
+      original = await create();
+      await as(claimer).claim(original.jobId);
+      remake = await as(quality).createRemake(original.jobId,
+          defects: {'tip': const Defect(count: 1)});
+    });
+
+    JobPopup shown(WidgetTester tester) =>
+        tester.widget<JobPopup>(find.byType(JobPopup));
+
+    testWidgets('back returns to the job you came from', (tester) async {
+      await open(tester, quality, original.jobId);
+      expect(find.byKey(const Key('popup-back')), findsNothing,
+          reason: 'nothing to go back to yet');
+      await tap(tester, 'popup-remade-as');
+      expect(shown(tester).jobId, remake.jobId);
+      expect(
+          tester
+              .widget<IconButton>(find.byKey(const Key('popup-back')))
+              .tooltip,
+          'Back to ${original.jobId}');
+      await tap(tester, 'popup-back');
+      expect(shown(tester).jobId, original.jobId);
+      expect(find.byKey(const Key('popup-back')), findsNothing);
+      expect(find.byType(Dialog), findsOneWidget);
+    });
+
+    testWidgets('following links in a circle does not pile up', (tester) async {
+      await open(tester, quality, original.jobId);
+      await tap(tester, 'popup-remade-as');
+      await tap(tester, 'popup-remake-of');
+      // back at the original, which was already on the trail: no back arrow
+      expect(shown(tester).jobId, original.jobId);
+      expect(find.byKey(const Key('popup-back')), findsNothing);
+    });
+
+    testWidgets('one tap on X closes everything, however deep', (tester) async {
+      await open(tester, quality, original.jobId);
+      await tap(tester, 'popup-remade-as');
+      await tap(tester, 'popup-close');
+      expect(find.byType(JobPopup), findsNothing);
+      expect(find.byType(Dialog), findsNothing);
+    });
+
+    testWidgets('the system back gesture steps back before closing',
+        (tester) async {
+      await open(tester, quality, original.jobId);
+      await tap(tester, 'popup-remade-as');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(shown(tester).jobId, original.jobId);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(JobPopup), findsNothing);
+    });
   });
 
   testWidgets('edit opens the existing form and updates the live job',
@@ -307,6 +367,83 @@ void main() {
     await tap(tester, 'form-submit');
     expect(find.byType(JobForm), findsNothing);
     expect(find.text('Left arm updated'), findsOneWidget);
+  });
+
+  group('forms open inside the popup', () {
+    JobPopup shown(WidgetTester tester) =>
+        tester.widget<JobPopup>(find.byType(JobPopup));
+
+    testWidgets('edit replaces the details, with back instead of a second X',
+        (tester) async {
+      final job = await create();
+      await open(tester, requester, job.jobId);
+      await tap(tester, 'popup-edit');
+      expect(find.byType(Dialog), findsOneWidget, reason: 'no window on top');
+      expect(find.byType(JobForm), findsOneWidget);
+      expect(find.byType(JobPopup), findsNothing);
+      expect(find.byKey(const Key('form-back')), findsOneWidget);
+      expect(find.byTooltip('Close'), findsNothing);
+      await tap(tester, 'form-back');
+      expect(shown(tester).jobId, job.jobId);
+      expect(find.byType(JobForm), findsNothing);
+    });
+
+    testWidgets('saving an edit returns to the job and says it was saved',
+        (tester) async {
+      final job = await create();
+      await open(tester, requester, job.jobId);
+      await tap(tester, 'popup-edit');
+      await tester.enterText(find.byKey(const Key('form-name')), 'Left arm v2');
+      await tap(tester, 'form-submit');
+      expect(shown(tester).jobId, job.jobId);
+      expect(find.text('Saved your changes.'), findsOneWidget);
+      expect(find.text('Left arm v2'), findsOneWidget);
+      expect(find.byKey(const Key('popup-back')), findsNothing,
+          reason: 'the form is gone from the trail');
+    });
+
+    testWidgets('create remake opens in place; cancel returns to the job',
+        (tester) async {
+      final job = await create();
+      await as(claimer).claim(job.jobId);
+      await open(tester, claimer, job.jobId);
+      await tap(tester, 'popup-create-remake');
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byType(RemakeForm), findsOneWidget);
+      expect(find.byKey(const Key('remake-back')), findsOneWidget);
+      expect(find.byKey(const Key('remake-close')), findsNothing);
+      await tap(tester, 'remake-cancel');
+      expect(shown(tester).jobId, job.jobId);
+    });
+
+    testWidgets('saving a remake shows it, and back goes to the failed job',
+        (tester) async {
+      final job = await create();
+      await as(claimer).claim(job.jobId);
+      await open(tester, claimer, job.jobId);
+      await tap(tester, 'popup-create-remake');
+      await tap(tester, 'remake-pick-tip');
+      await tap(tester, 'remake-submit');
+      final remakeId = (await as(claimer).getJob(job.jobId))!.remadeAs!;
+      expect(shown(tester).jobId, remakeId);
+      expect(find.byType(Dialog), findsOneWidget);
+      // back skips the finished form and lands on the original, now Failed
+      await tap(tester, 'popup-back');
+      expect(shown(tester).jobId, job.jobId);
+      expect(find.text('Failed'), findsWidgets);
+    });
+
+    testWidgets('the back gesture leaves a form first; X then closes', (tester) async {
+      final job = await create();
+      await open(tester, requester, job.jobId);
+      await tap(tester, 'popup-edit');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(shown(tester).jobId, job.jobId,
+          reason: 'the back gesture leaves the form first');
+      await tap(tester, 'popup-close');
+      expect(find.byType(Dialog), findsNothing);
+    });
   });
 
   testWidgets('repository errors remain visible and preserve the comment draft',

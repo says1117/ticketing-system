@@ -53,6 +53,7 @@ class RemakeForm extends StatefulWidget {
     required this.job,
     this.people = const {},
     this.fullScreen = false,
+    this.onDone,
   });
 
   final TicketingRepository repository;
@@ -62,6 +63,9 @@ class RemakeForm extends StatefulWidget {
   // uid -> name of everyone who can be picked as the requester
   final Map<String, String> people;
   final bool fullScreen;
+  // set when the form is shown inside the job popup instead of its own
+  // dialog: called with the new remake, or null for cancel/back
+  final void Function(Job? remake)? onDone;
 
   @override
   State<RemakeForm> createState() => _RemakeFormState();
@@ -140,7 +144,7 @@ class _RemakeFormState extends State<RemakeForm> {
         priority: () => _priority,
         comment: _comment.text,
       );
-      if (mounted) Navigator.of(context).pop(remake);
+      if (mounted) _close(remake);
     } on TicketingException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -151,6 +155,9 @@ class _RemakeFormState extends State<RemakeForm> {
   }
 
   String? get _nameError => _name.text.trim().isEmpty ? 'Give the remake a name.' : null;
+
+  void _close(Job? remake) =>
+      widget.onDone != null ? widget.onDone!(remake) : Navigator.of(context).pop(remake);
 
   @override
   Widget build(BuildContext context) {
@@ -238,16 +245,29 @@ class _RemakeFormState extends State<RemakeForm> {
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 16, 8, 8),
           child: Row(children: [
+            // inside the job popup a back arrow returns to the job; on its
+            // own the form closes with X
+            if (widget.onDone != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: IconButton(
+                  key: const Key('remake-back'),
+                  tooltip: 'Back to ${job.jobId}',
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: _saving ? null : () => _close(null),
+                ),
+              ),
             Expanded(
               child: Text('Create remake of ${job.jobId}',
                   style: style.text.copyWith(fontSize: 20, fontWeight: FontWeight.w700)),
             ),
-            IconButton(
-              key: const Key('remake-close'),
-              tooltip: 'Close',
-              icon: const Icon(Icons.close),
-              onPressed: _saving ? null : () => Navigator.of(context).pop(),
-            ),
+            if (widget.onDone == null)
+              IconButton(
+                key: const Key('remake-close'),
+                tooltip: 'Close',
+                icon: const Icon(Icons.close),
+                onPressed: _saving ? null : () => _close(null),
+              ),
           ]),
         ),
         Flexible(child: fields),
@@ -265,29 +285,36 @@ class _RemakeFormState extends State<RemakeForm> {
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
           child: Row(children: [
-            Expanded(child: Text('* required', maxLines: 1, overflow: TextOverflow.ellipsis, style: style.muted)),
-            TextButton(
-              key: const Key('remake-cancel'),
-              style: TextButton.styleFrom(foregroundColor: style.accent, minimumSize: const Size(88, 44)),
-              onPressed: _saving ? null : () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-            const SizedBox(width: 8),
-            // Flexible so the longer label fits a phone
-            Flexible(
-              child: FilledButton(
-                key: const Key('remake-submit'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: style.accent,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(96, 44),
+            Text('* required', maxLines: 1, style: style.muted),
+            // the buttons get all the room left over, right-aligned. (splitting
+            // it with the label used to squeeze "Create remake" to nothing on
+            // narrow phones.)
+            Expanded(
+              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                TextButton(
+                  key: const Key('remake-cancel'),
+                  style: TextButton.styleFrom(foregroundColor: style.accent, minimumSize: const Size(72, 44)),
+                  onPressed: _saving ? null : () => _close(null),
+                  child: const Text('Cancel'),
                 ),
-                onPressed: _saving ? null : _submit,
-                child: _saving
-                    ? const SizedBox(
-                        width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Create remake', maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: FilledButton(
+                    key: const Key('remake-submit'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: style.accent,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(88, 44),
+                    ),
+                    onPressed: _saving ? null : _submit,
+                    child: _saving
+                        ? const SizedBox(
+                            width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        // shrinks rather than disappearing on the narrowest screens
+                        : const FittedBox(fit: BoxFit.scaleDown, child: Text('Create remake', maxLines: 1)),
+                  ),
+                ),
+              ]),
             ),
           ]),
         ),

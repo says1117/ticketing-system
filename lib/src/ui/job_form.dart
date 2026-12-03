@@ -52,6 +52,7 @@ class JobForm extends StatefulWidget {
     this.people = const {},
     this.job,
     this.fullScreen = false,
+    this.onDone,
   });
 
   final TicketingRepository repository;
@@ -62,6 +63,9 @@ class JobForm extends StatefulWidget {
   // set when editing
   final Job? job;
   final bool fullScreen;
+  // set when the form is shown inside the job popup instead of its own
+  // dialog: called with the saved job, or null for cancel/back
+  final void Function(Job? saved)? onDone;
 
   @override
   State<JobForm> createState() => _JobFormState();
@@ -135,6 +139,9 @@ class _JobFormState extends State<JobForm> {
   String? get _partsError => _parts.isEmpty ? 'Add at least one part.' : null;
   bool get _valid => _nameError == null && _dueError == null && _partsError == null;
 
+  void _close(Job? saved) =>
+      widget.onDone != null ? widget.onDone!(saved) : Navigator.of(context).pop(saved);
+
   Future<void> _submit() async {
     setState(() {
       _tried = true;
@@ -163,7 +170,7 @@ class _JobFormState extends State<JobForm> {
           comment: _comment.text,
         );
       }
-      if (mounted) Navigator.of(context).pop(saved);
+      if (mounted) _close(saved);
     } on TicketingException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {
@@ -248,12 +255,25 @@ class _JobFormState extends State<JobForm> {
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 16, 8, 8),
           child: Row(children: [
+            // inside the job popup a back arrow returns to the job; on its
+            // own the form closes with X
+            if (widget.onDone != null)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: IconButton(
+                  key: const Key('form-back'),
+                  tooltip: 'Back to ${job?.jobId ?? 'the job'}',
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: _saving ? null : () => _close(null),
+                ),
+              ),
             Expanded(child: Text(title, style: _text.copyWith(fontSize: 20, fontWeight: FontWeight.w700))),
-            IconButton(
-              tooltip: 'Close',
-              icon: const Icon(Icons.close),
-              onPressed: _saving ? null : () => Navigator.of(context).pop(),
-            ),
+            if (widget.onDone == null)
+              IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Icons.close),
+                onPressed: _saving ? null : () => _close(null),
+              ),
           ]),
         ),
         Flexible(child: fields),
@@ -265,7 +285,7 @@ class _JobFormState extends State<JobForm> {
             Expanded(child: Text('* required', maxLines: 1, overflow: TextOverflow.ellipsis, style: _muted)),
             TextButton(
               style: TextButton.styleFrom(foregroundColor: _accent, minimumSize: const Size(88, 44)),
-              onPressed: _saving ? null : () => Navigator.of(context).pop(),
+              onPressed: _saving ? null : () => _close(null),
               child: const Text('Cancel'),
             ),
             const SizedBox(width: 8),

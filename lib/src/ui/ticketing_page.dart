@@ -22,6 +22,7 @@ import '../models/enums.dart';
 import '../models/history_entry.dart';
 import '../models/job.dart';
 import '../rules/permissions.dart';
+import 'form_fields.dart';
 import 'job_form.dart';
 import 'job_popup.dart';
 import 'page_logic.dart';
@@ -197,26 +198,16 @@ class _TicketingPageState extends State<TicketingPage> {
     }
     if (!mounted) return;
     final last = j.claimers.length == 1;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(who == me.uid ? 'Unclaim ${j.jobId}?' : 'Remove ${widget.nameOf(who!)}?'),
-        content: Text(last
-            ? 'Nobody else is on this job, so it goes back to Requested and its parts go back to inventory.'
-            : 'The job stays in progress with the other people on it.'),
-        actions: [
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: _accent),
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('Keep'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
-            onPressed: () => Navigator.pop(c, true),
-            child: Text(who == me.uid ? 'Unclaim' : 'Remove'),
-          ),
-        ],
-      ),
+    final ok = await showTicketingConfirm(
+      context,
+      title: who == me.uid ? 'Unclaim ${j.jobId}?' : 'Remove ${widget.nameOf(who)}?',
+      subject: j.jobName,
+      message: last
+          ? 'Nobody else is on this job, so it goes back to Requested and its parts go back to inventory.'
+          : 'The job stays in progress with the other people on it.',
+      action: who == me.uid ? 'Unclaim' : 'Remove',
+      icon: Icons.person_remove_outlined,
+      actionKey: const Key('page-confirm'),
     );
     if (ok != true) return;
     await _run(j.jobId, () => repo.unclaim(j.jobId, claimerUid: who),
@@ -676,10 +667,20 @@ class _TicketingPageState extends State<TicketingPage> {
                   Expanded(child: _jobNameCell(j)),
                   if (!inProgress) ...[const SizedBox(width: 8), _priority(j.priority)],
                 ]),
-                const SizedBox(height: 8),
-                Text('Requested by ${widget.nameOf(j.requestedBy)} · ${_time(j.createdAt)}', style: _mutedStyle),
-                if (inProgress)
-                  Text('Claimed by ${PageLogic.claimersText(j, widget.nameOf)} · ${_time(j.claimedAt)}', style: _mutedStyle),
+                const SizedBox(height: 10),
+                Divider(height: 1, color: _theme.dividerColor.withValues(alpha: 0.14)),
+                const SizedBox(height: 10),
+                // who and when, side by side, like the table's columns
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    _cardFact('Requested by', widget.nameOf(j.requestedBy), _time(j.createdAt)),
+                    if (inProgress) ...[
+                      const SizedBox(width: 12),
+                      _cardFact('Claimed by', PageLogic.claimersText(j, widget.nameOf), _time(j.claimedAt)),
+                    ],
+                  ]),
+                ),
                 const SizedBox(height: 4),
                 Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                   if (inProgress) ...[
@@ -698,6 +699,15 @@ class _TicketingPageState extends State<TicketingPage> {
       },
     );
   }
+
+  Widget _cardFact(String label, String who, String when) => Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: _mutedStyle.copyWith(fontSize: 12, color: _accent, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(who, style: _cellStyle, maxLines: 2, overflow: TextOverflow.ellipsis),
+          Text(when, style: _mutedStyle.copyWith(fontSize: 12)),
+        ]),
+      );
 
   // ---------------------------------------------------------------- log
 
