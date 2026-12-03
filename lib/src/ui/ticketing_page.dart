@@ -8,13 +8,10 @@
 // the + and Edit buttons open the job form (job_form.dart) unless onAddJob /
 // onEditJob are given. job rows open the live popup unless onOpenJob is given.
 
-import 'dart:async';
-
 // lsicompapp imports material.dart in all 118 of its pages; staying consistent
 // until the app moves to package:material_ui.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
 import '../data/ticketing_repository.dart';
 import '../models/comment.dart';
@@ -25,7 +22,10 @@ import '../rules/permissions.dart';
 import 'form_fields.dart';
 import 'job_form.dart';
 import 'job_popup.dart';
+import 'live_ticketing_state.dart';
 import 'page_logic.dart';
+import 'ticket_presentation.dart';
+import 'ticketing_actions.dart';
 
 class TicketingPage extends StatefulWidget {
   const TicketingPage({
@@ -55,11 +55,8 @@ class TicketingPage extends StatefulWidget {
   State<TicketingPage> createState() => _TicketingPageState();
 }
 
-class _TicketingPageState extends State<TicketingPage> {
-  // below this width the lists switch from tables to cards
-  static const double wideBreakpoint = 900;
-
-  final List<StreamSubscription<Object?>> _subs = [];
+class _TicketingPageState extends State<TicketingPage>
+    with LiveTicketingState<TicketingPage> {
   List<Job> _jobs = const [];
   List<HistoryEntry> _history = const [];
   List<Comment> _comments = const [];
@@ -83,24 +80,16 @@ class _TicketingPageState extends State<TicketingPage> {
   @override
   void initState() {
     super.initState();
-    void onError(Object e) {
-      if (mounted) setState(() => _loadError = 'Couldn\'t load jobs. Check your connection and reload the page.');
+    void loadFailed() {
+      _loadError = 'Couldn\'t load jobs. Check your connection and reload the page.';
     }
 
-    _subs.add(repo.watchJobs().listen((v) => setState(() {
-          _jobs = v;
-          _loaded = true;
-        }), onError: onError));
-    _subs.add(repo.watchHistory().listen((v) => setState(() => _history = v), onError: onError));
-    _subs.add(repo.watchComments().listen((v) => setState(() => _comments = v), onError: onError));
-  }
-
-  @override
-  void dispose() {
-    for (final s in _subs) {
-      s.cancel();
-    }
-    super.dispose();
+    watchLive(repo.watchJobs(), (jobs) {
+      _jobs = jobs;
+      _loaded = true;
+    }, onError: loadFailed);
+    watchLive(repo.watchHistory(), (history) => _history = history, onError: loadFailed);
+    watchLive(repo.watchComments(), (comments) => _comments = comments, onError: loadFailed);
   }
 
   // ---------------------------------------------------------------- styles
@@ -112,13 +101,9 @@ class _TicketingPageState extends State<TicketingPage> {
   TextStyle get _mutedStyle => _cellStyle.copyWith(color: _theme.hintColor, fontSize: 13);
 
   // the year is only shown when it isn't this year, to keep the columns narrow
-  String _time(DateTime? t) {
-    if (t == null) return '—';
-    final local = t.toLocal();
-    return DateFormat(local.year == DateTime.now().year ? 'MMM d, h:mm a' : 'MMM d, y, h:mm a').format(local);
-  }
+  String _time(DateTime? time) => formatTicketTime(time, omitCurrentYear: true);
 
-  final DateFormat _dayFormat = DateFormat('MMM d, y');
+  final _dayFormat = ticketDayFormat();
   // due dates are calendar days stored as UTC midnight, so they're not shifted
   String _day(DateTime d) => _dayFormat.format(d);
 
@@ -139,12 +124,8 @@ class _TicketingPageState extends State<TicketingPage> {
     if (_busy.contains(jobId)) return;
     setState(() => _busy.add(jobId));
     try {
-      await action();
-      _note(done);
-    } on TicketingException catch (e) {
-      _note(e.message);
-    } catch (_) {
-      _note('Something went wrong. Check your connection and try again.');
+      final error = await ticketingActionError(action);
+      if (mounted) _note(error ?? done);
     } finally {
       if (mounted) setState(() => _busy.remove(jobId));
     }
@@ -179,18 +160,11 @@ class _TicketingPageState extends State<TicketingPage> {
     if (j.isClaimedBy(me.uid)) {
       who = me.uid;
     } else if (me.isAdmin) {
-      who = await showDialog<String>(
-        context: context,
-        builder: (c) => SimpleDialog(
-          title: Text('Remove someone from ${j.jobId}'),
-          children: [
-            for (final uid in j.claimers.keys)
-              SimpleDialogOption(
-                onPressed: () => Navigator.pop(c, uid),
-                child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(widget.nameOf(uid))),
-              ),
-          ],
-        ),
+      who = await pickTicketingScholar(
+        context,
+        title: 'Remove someone from ${j.jobId}',
+        scholars: j.claimers.keys,
+        nameOf: widget.nameOf,
       );
       if (who == null) return;
     } else {
@@ -209,7 +183,7 @@ class _TicketingPageState extends State<TicketingPage> {
       icon: Icons.person_remove_outlined,
       actionKey: const Key('page-confirm'),
     );
-    if (ok != true) return;
+    if (!ok || !mounted) return;
     await _run(j.jobId, () => repo.unclaim(j.jobId, claimerUid: who),
         last ? '${j.jobId} is back in Requested and its parts were returned.' : 'Removed from ${j.jobId}.');
   }
@@ -221,7 +195,7 @@ class _TicketingPageState extends State<TicketingPage> {
     return Material(
       color: _theme.canvasColor,
       child: LayoutBuilder(builder: (context, box) {
-        final wide = box.maxWidth >= wideBreakpoint;
+        final wide = box.maxWidth >= ticketingWideBreakpoint;
         return Stack(children: [
           SafeArea(
             child: Padding(
@@ -446,15 +420,8 @@ class _TicketingPageState extends State<TicketingPage> {
         child: Text(text, style: _cellStyle.copyWith(fontSize: 11, color: color, fontWeight: FontWeight.w600)),
       );
 
-  Color _priorityColor(JobPriority? p) => switch (p) {
-        JobPriority.high => Colors.redAccent,
-        JobPriority.medium => Colors.orangeAccent,
-        JobPriority.low => Colors.green,
-        null => _theme.hintColor,
-      };
-
   Widget _priority(JobPriority? p) =>
-      p == null ? Text('—', style: _mutedStyle) : _chip(PageLogic.priorityLabel(p), _priorityColor(p));
+      p == null ? Text('—', style: _mutedStyle) : _chip(PageLogic.priorityLabel(p), ticketPriorityColor(p));
 
   Widget _iconAction({
     required Key key,

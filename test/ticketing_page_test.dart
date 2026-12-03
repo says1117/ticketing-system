@@ -1,6 +1,8 @@
 // the main page as a widget, on the in-memory store.
 // run with: flutter test test/ticketing_page_test.dart
 
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,13 +30,30 @@ Future<void> seed() async {
   await r.createJob(jobName: 'Two palms', requestedBy: 'lee', dueDate: due, parts: {'-palm': 2});
 }
 
-Future<void> pumpPage(WidgetTester tester, TicketingUser user, {Size size = const Size(1280, 800)}) async {
+class _DelayedHistoryRepository extends TicketingRepository {
+  _DelayedHistoryRepository({required super.store, required super.user});
+
+  final history = StreamController<List<HistoryEntry>>();
+
+  @override
+  Stream<List<HistoryEntry>> watchHistory() => history.stream;
+}
+
+Future<void> pumpPage(
+  WidgetTester tester,
+  TicketingUser user, {
+  Size size = const Size(1280, 800),
+  TicketingRepository? repository,
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
-      body: TicketingPage(repository: TicketingRepository(store: store, user: user), nameOf: nameOf),
+      body: TicketingPage(
+        repository: repository ?? TicketingRepository(store: store, user: user),
+        nameOf: nameOf,
+      ),
     ),
   ));
   await tester.pumpAndSettle();
@@ -52,6 +71,18 @@ void main() {
     for (final h in ['Job Name', 'Status', 'Time Requested', 'Time Claimed', 'Requested By', 'Edit', 'Unclaim']) {
       expect(find.text(h), findsOneWidget, reason: h);
     }
+  });
+
+  testWidgets('jobs appear before history loads and history errors replace the list', (tester) async {
+    final repository = _DelayedHistoryRepository(store: store, user: sam);
+    addTearDown(repository.history.close);
+    await pumpPage(tester, sam, repository: repository);
+    expect(find.text('Left arm'), findsOneWidget);
+
+    repository.history.addError(StateError('history failed'));
+    await tester.pumpAndSettle();
+    expect(find.text('Couldn\'t load jobs. Check your connection and reload the page.'), findsOneWidget);
+    expect(find.text('Left arm'), findsNothing);
   });
 
   testWidgets('Requested shows priority and a Claim button that moves the job', (tester) async {

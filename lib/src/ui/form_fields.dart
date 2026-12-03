@@ -1,7 +1,5 @@
-// fields shared by the job form and the remake form, so both look and behave
-// the same: a labelled field with an error line, the requester picker, the
-// due date, and priority. each takes its value and an onChanged; the form
-// that uses it owns the state.
+// fields shared by the job form and the remake form. the form owns the
+// field values and applies changes. part controls and thumbnails also live here.
 
 // lsicompapp imports material.dart in all of its pages; staying consistent.
 // ignore: deprecated_member_use
@@ -281,4 +279,37 @@ Future<bool> showTicketingConfirm(
     },
   );
   return result ?? false;
+}
+
+IconButton partStepButton(IconData icon, String tooltip, VoidCallback? onTap, Key key) => IconButton(
+      key: key,
+      tooltip: tooltip,
+      constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
+      icon: Icon(icon, size: 20),
+      onPressed: onTap,
+    );
+
+// the inventory item's photo, or a placeholder when there's none or it won't load
+class PartThumbnail extends StatelessWidget {
+  const PartThumbnail({super.key, required this.url, this.size = 40});
+  final String url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Theme.of(context).canvasColor,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Icon(Icons.precision_manufacturing_outlined, size: size * 0.55, color: Theme.of(context).hintColor),
+    );
+    if (url.isEmpty) return placeholder;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Image.network(url, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => placeholder),
+    );
+  }
 }

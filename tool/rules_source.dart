@@ -179,7 +179,7 @@ Map<String, Object> _jobs() {
             "(($_isAdmin || data.parent().child(auth.uid).exists()) && "
             "root.child('users/' + \$uid + '/orgData/active').val() === true))"),
       },
-      'status': _v('newData.isString() && newData.val().matches(${_regex(JobStatus.values.map((e) => e.name))})'),
+      'status': _v('newData.isString() && newData.val().matches(${_regex(JobStatus.values.where((e) => e != JobStatus.unknown).map((e) => e.name))})'),
       'neededBy': _v("newData.isString() && newData.val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}\$/)"),
       'createdAt': _v('newData.isString()'),
       'updatedAt': _v('newData.isString()'),
@@ -218,7 +218,7 @@ Map<String, Object> _history() => {
         '.validate': "newData.hasChildren(['jobId', 'type', 'user', 'timestamp']) && newData.child('user').val() === auth.uid",
         'jobId': _v('newData.isString()'),
         'itemId': _v('newData.isString()'),
-        'type': _v('newData.isString() && newData.val().matches(${_regex(HistoryType.values.map((e) => e.name))})'),
+        'type': _v('newData.isString() && newData.val().matches(${_regex(HistoryType.values.where((e) => e != HistoryType.unknown).map((e) => e.name))})'),
         'from': _v(_isText(2000)),
         'to': _v(_isText(2000)),
         'quantityChange': _v(_isInt),

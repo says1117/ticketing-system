@@ -63,7 +63,7 @@ void main() {
 
   test('headings follow the status', () {
     expect([for (final s in JobStatus.values) ClosedJobLogic.peopleHeading(job(s))],
-        ['Claimed by', 'Claimed by', 'Scholars', 'Scholars', 'Scholars']);
+        ['Claimed by', 'Claimed by', 'Scholars', 'Scholars', 'Scholars', 'Scholars']);
     expect(ClosedJobLogic.partsHeading(job(JobStatus.requested)), 'Parts required');
     expect(ClosedJobLogic.partsHeading(job(JobStatus.inProgress)), 'Parts needed');
     expect(ClosedJobLogic.partsHeading(job(JobStatus.completed)), 'Parts used');

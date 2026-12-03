@@ -2,6 +2,8 @@
 // stock rules the security rules do. run with:
 //   flutter test test/repository_test.dart
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lsi_ticketing/lsi_ticketing.dart';
 
@@ -47,6 +49,20 @@ Future<Job> armJob({int fingertips = 5, int palms = 1}) => repo(requester).creat
       parts: {fingertip: fingertips, palm: palms},
     );
 
+class _DelayedInventoryRepository extends TicketingRepository {
+  _DelayedInventoryRepository(MemoryTicketingStore memoryStore) : super(store: memoryStore, user: maker);
+
+  final pending = Completer<void>();
+  final requested = <String>[];
+
+  @override
+  Future<InventoryItem?> getInventoryItem(String itemId) async {
+    requested.add(itemId);
+    await pending.future;
+    return super.getInventoryItem(itemId);
+  }
+}
+
 void main() {
   setUp(() {
     clockTime = DateTime.utc(2026, 11, 12, 9);
@@ -58,6 +74,16 @@ void main() {
     });
   });
   tearDown(() => store.dispose());
+
+  test('stockFor starts every inventory lookup before waiting for any result', () async {
+    final job = await armJob();
+    final reader = _DelayedInventoryRepository(store);
+    final result = reader.stockFor(job);
+    final started = List.of(reader.requested);
+    reader.pending.complete();
+    expect((await result).keys, [fingertip, palm]);
+    expect(started, [fingertip, palm]);
+  });
 
   group('popup streams', () {
     test('watchJob emits the initial value, updates and deletion', () async {
@@ -306,6 +332,40 @@ void main() {
       await setStock(palm, 2); // the inventory page receives more
       expect((await repo(maker2).claim(r.jobId)).status, JobStatus.inProgress);
       expect(await stockOf(palm), 1);
+    });
+
+    test('surfaces a denied follow-up claim and preserves the recorded remake', () async {
+      final j = await claimedArm();
+      store.beforeUpdate = () async {
+        store.beforeUpdate = () async {
+          // Another admin cancels the remake before its creator's claim saves.
+          await repo(admin).cancel('JOB-0002');
+        };
+      };
+
+      await expectLater(
+        repo(maker).createRemake(j.jobId, defects: {palm: const Defect(count: 1)}),
+        throwsTicketing('Created remake JOB-0002, but it could not be claimed: This job is cancelled'),
+      );
+      final original = (await repo(admin).getJob(j.jobId))!;
+      expect([original.status, original.remadeAs], [JobStatus.remade, 'JOB-0002']);
+      expect((await repo(admin).getJob('JOB-0002'))!.status, JobStatus.cancelled);
+      await expectLogConsistent();
+    });
+
+    test('does not treat a write denial with unchanged stock and revision as waiting', () async {
+      final j = await claimedArm();
+      store.beforeUpdate = () async {
+        store.beforeUpdate = () async => throw TicketingWriteRejected();
+      };
+
+      await expectLater(
+        repo(maker).createRemake(j.jobId, defects: {palm: const Defect(count: 1)}),
+        throwsTicketing('Created remake JOB-0002, but it could not be claimed'),
+      );
+      expect((await repo(admin).getJob('JOB-0002'))!.status, JobStatus.requested);
+      expect(await stockOf(palm), 2);
+      await expectLogConsistent();
     });
 
     test('works on a completed job, e.g. a defect found in quality checks', () async {

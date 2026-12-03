@@ -1,4 +1,6 @@
 // the live popup against the real repository and in-memory stock rules.
+import 'dart:async';
+
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,9 +29,20 @@ Future<Job> create() => as(requester).createJob(
     priority: JobPriority.high,
     parts: {'tip': 2});
 
+class _DelayedCommentsRepository extends TicketingRepository {
+  _DelayedCommentsRepository({required super.store, required super.user});
+
+  final comments = StreamController<List<Comment>>();
+
+  @override
+  Stream<List<Comment>> watchCommentsForJob(String jobId) => comments.stream;
+}
+
 Future<void> open(WidgetTester tester, TicketingUser user, String jobId,
     {Size size = const Size(1280, 1000),
-    Future<void> Function(Job)? remake}) async {
+    Future<void> Function(Job)? remake,
+    TicketingRepository? repository,
+    bool settle = true}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -38,14 +51,20 @@ Future<void> open(WidgetTester tester, TicketingUser user, String jobId,
           body: Builder(
               builder: (context) => TextButton(
                   onPressed: () => showJobPopup(context,
-                      repository: as(user),
+                      repository: repository ?? as(user),
                       nameOf: (id) => names[id] ?? id,
                       people: names,
                       jobId: jobId,
                       onCreateRemake: remake),
                   child: const Text('open'))))));
   await tester.tap(find.text('open'));
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    // Finish the dialog transition while the comments spinner is still active.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  }
 }
 
 Future<void> tap(WidgetTester tester, String key) async {
@@ -126,6 +145,24 @@ void main() {
           user == outsider ? findsNothing : findsOneWidget);
     });
   }
+
+  testWidgets('job details appear before comments and remain on a comments error',
+      (tester) async {
+    final job = await create();
+    final repository = _DelayedCommentsRepository(store: store, user: requester);
+    addTearDown(repository.comments.close);
+    await open(tester, requester, job.jobId,
+        repository: repository, settle: false);
+    expect(find.text(job.jobName), findsWidgets);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+    repository.comments.addError(StateError('comments failed'));
+    await tester.pump();
+    expect(
+        find.text('Couldn\'t load job details. Close and reopen to try again.'),
+        findsOneWidget);
+    expect(find.text(job.jobName), findsWidgets);
+  });
 
   testWidgets('stock shortage blocks claim and restocking updates it live',
       (tester) async {

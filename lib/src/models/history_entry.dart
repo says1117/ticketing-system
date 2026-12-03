@@ -37,7 +37,7 @@ class HistoryEntry {
       id: id,
       jobId: readString(m['jobId']),
       itemId: readOptionalString(m['itemId']),
-      type: enumFromName(HistoryType.values, m['type']) ?? HistoryType.edited,
+      type: enumFromName(HistoryType.values, m['type']) ?? HistoryType.unknown,
       from: readOptionalString(m['from']),
       to: readOptionalString(m['to']),
       quantityChange: readOptionalInt(m['quantityChange']),
@@ -49,7 +49,7 @@ class HistoryEntry {
   Map<String, Object?> toJson() => withoutNulls({
         'jobId': jobId,
         'itemId': itemId,
-        'type': type.name,
+        'type': type == HistoryType.unknown ? (throw StateError('Unknown history type')) : type.name,
         'from': from,
         'to': to,
         'quantityChange': quantityChange,

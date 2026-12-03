@@ -103,6 +103,7 @@ class MemoryTicketingStore implements TicketingStore {
     for (final e in values.entries) {
       after._set(e.key, e.value);
     }
+    // mirror revision and stock conflicts for retry tests; the emulator checks the database rules.
     for (final e in values.entries) {
       final parts = _parts(e.key);
       final isJob = parts.length == 3 && parts[0] == 'ticketing' && parts[1] == 'jobs';

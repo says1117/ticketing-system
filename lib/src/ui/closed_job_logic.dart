@@ -37,6 +37,7 @@ class ClosedJobLogic {
 
   static String partsHeading(Job j) => switch (j.status) {
         JobStatus.requested => 'Parts required',
+        JobStatus.unknown => 'Parts',
         JobStatus.inProgress => 'Parts needed',
         JobStatus.completed || JobStatus.remade => 'Parts used',
         // cancel returns everything the job held to inventory
@@ -50,7 +51,7 @@ class ClosedJobLogic {
         JobStatus.completed => j.completedAt == null ? null : ('Date completed', j.completedAt!),
         JobStatus.remade => failure == null ? null : ('Date failed', failure.failedAt),
         JobStatus.cancelled => ('Date cancelled', j.updatedAt),
-        JobStatus.requested || JobStatus.inProgress => null,
+        JobStatus.requested || JobStatus.inProgress || JobStatus.unknown => null,
       };
 
   // "Fingertip × 2: cracked at the joint". partName turns an item id into a

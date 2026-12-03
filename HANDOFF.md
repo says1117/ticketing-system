@@ -15,7 +15,7 @@ phone photos, so downscale before viewing:
 
 ## 1. Where things stand
 
-**Built and tested (163 Dart tests, 45 Firebase emulator tests):**
+**Built and tested (205 Dart tests, 45 Firebase emulator tests):**
 
 | Piece | Files |
 | --- | --- |
@@ -24,22 +24,22 @@ phone photos, so downscale before viewing:
 | Realtime Database security rules (generated) | `tool/rules_source.dart` → `rules/ticketing.rules.json` |
 | Main page: search, In-Progress / Requested / Log tabs, sort, Claim, Unclaim | `lib/src/ui/ticketing_page.dart`, `lib/src/ui/page_logic.dart` |
 | Add Job form, also used for Edit | `lib/src/ui/job_form.dart` |
-| Job popup (Part 1), live, opens by default on click | `lib/src/ui/job_popup.dart` |
+| Job popup (Part 1), live, opens by default on click | `lib/src/ui/job_popup.dart` and its host, action, and parts files |
 | Log popup (Part 3): closed jobs read-only, Failure section | `lib/src/ui/job_popup.dart`, `closed_job_logic.dart` |
 | Remake form (Part 2), opened from the popup | `lib/src/ui/remake_form.dart`, `remake_logic.dart`, `form_fields.dart` |
 | Preview web app with sample data | `preview/` |
 
 **Not built yet, in order:**
 
-1. ~~Job popup~~ (done, uncommitted, awaiting owner review).
-2. ~~Remake ("failure") form~~ (done, uncommitted, awaiting owner review).
+1. ~~Job popup~~ (done).
+2. ~~Remake ("failure") form~~ (done).
 3. ~~Log popup~~ (done, awaiting owner review).
 4. ~~Integration into lsicompapp~~ (built on lsicompapp's `ticketing` branch; running it needs the team's Flutter version, see section 7).
 5. Deployment prerequisites.
 6. Trial run.
 
-Nothing is committed yet. Ask the owner before committing; they review the
-code themselves.
+The `ticketing/` repository has eight commits as of this handoff. Ask the
+owner before committing so they can review the code.
 
 ---
 

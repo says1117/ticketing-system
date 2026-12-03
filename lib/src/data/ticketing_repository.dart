@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../models/comment.dart';
 import '../models/enums.dart';
 import '../models/history_entry.dart';
@@ -14,6 +16,22 @@ class TicketingException implements Exception {
   final String message;
   @override
   String toString() => message;
+}
+
+class _WriteConflict extends TicketingException {
+  _WriteConflict() : super(TicketingRepository.conflictMessage);
+}
+
+class _ClaimDeferred extends TicketingException {
+  _ClaimDeferred(super.message);
+}
+
+class _JobChange {
+  const _JobChange(this.job, this.history, {this.stock = const {}});
+
+  final Job job;
+  final List<HistoryEntry> history;
+  final Map<String, int> stock;
 }
 
 // every read and write the ticketing page does.
@@ -55,8 +73,9 @@ class TicketingRepository {
 
   static const String conflictMessage =
       'Someone else changed this job or its parts at the same time. Reload and try again.';
+  static const int _maxRemakeChainLength = 50;
   static const int maxNameLength = 100;
-  static const int maxReasonLength = 500;
+  static const int maxReasonLength = Defect.maxReasonLength;
 
   DateTime get _now => _clock().toUtc();
 
@@ -96,12 +115,23 @@ class TicketingRepository {
   }
 
   // a single job stays live while its popup is open, including deletion.
-  Stream<Job?> watchJob(String jobId) => store.watch('$jobsPath/$jobId').map(
-      (raw) => raw == null ? null : Job.fromJson(jobId, raw));
+  Stream<Job?> watchJob(String jobId) {
+    final jobPath = '$jobsPath/$jobId';
+    final rawJobStream = store.watch(jobPath);
+    return rawJobStream.map((raw) {
+      if (raw == null) return null;
+      return Job.fromJson(jobId, raw);
+    });
+  }
 
   // same collection read as the Log tab; only this job's comments reach the popup.
-  Stream<List<Comment>> watchCommentsForJob(String jobId) => watchComments().map(
-      (comments) => comments.where((c) => c.jobId == jobId).toList());
+  Stream<List<Comment>> watchCommentsForJob(String jobId) {
+    final allCommentsStream = watchComments();
+    return allCommentsStream.map((comments) {
+      final jobComments = comments.where((comment) => comment.jobId == jobId);
+      return jobComments.toList();
+    });
+  }
 
   Stream<List<Job>> watchJobs() => store.watch(jobsPath).map(jobsFrom);
 
@@ -121,13 +151,11 @@ class TicketingRepository {
   }
 
   // the current inventory record for each part on the job; missing items are left out
-  Future<Map<String, InventoryItem>> stockFor(Job job) async {
-    final out = <String, InventoryItem>{};
-    for (final id in job.lines.keys) {
-      final item = await getInventoryItem(id);
-      if (item != null) out[id] = item;
-    }
-    return out;
+  Future<Map<String, InventoryItem>> stockFor(Job job) => _inventoryFor(job.lines.keys);
+
+  Future<Map<String, InventoryItem>> _inventoryFor(Iterable<String> ids) async {
+    final items = await Future.wait(ids.map((id) async => (id, await getInventoryItem(id))));
+    return {for (final (id, item) in items) if (item != null) id: item};
   }
 
   Future<List<HistoryEntry>> historyForJob(String jobId) async =>
@@ -181,19 +209,43 @@ class TicketingRepository {
       try {
         return await attempt();
       } on TicketingWriteRejected {
-        if (i >= maxAttempts) throw TicketingException(conflictMessage);
+        if (i >= maxAttempts) throw _WriteConflict();
       }
     }
+  }
+
+  Future<Job> _changeJob(String jobId, FutureOr<_JobChange?> Function(Job) prepare) {
+    return _retrying(() async {
+      final job = await _requireJob(jobId);
+      final change = await prepare(job);
+      if (change == null) {
+        return job;
+      }
+      return _commitJobChange(change);
+    });
+  }
+
+  Future<Job> _commitJobChange(
+    _JobChange change, {
+    Future<void> Function(Map<String, Object?>)? write,
+  }) async {
+    final next = _next(change.job, change.history);
+    final updates = _save(next, change.history, change.stock);
+    final saveUpdates = write ?? store.update;
+    await saveUpdates(updates);
+    return next;
   }
 
   // checks a parts list from the add-job form: whole quantities above zero, and
   // every part in inventory. returns the lines, with nothing held yet.
   Future<Map<String, JobLine>> _newLines(Map<String, int> parts) async {
     if (parts.isEmpty) throw TicketingException('Add at least one part.');
+    // look up the valid prefix so a missing earlier part still reports first
+    final inventory = await _inventoryFor(parts.entries.takeWhile((entry) => entry.value > 0).map((entry) => entry.key));
     final lines = <String, JobLine>{};
     for (final e in parts.entries) {
       if (e.value <= 0) throw TicketingException('Each part needs a quantity of at least 1.');
-      if (await getInventoryItem(e.key) == null) throw TicketingException('A part on this job is no longer in inventory.');
+      if (!inventory.containsKey(e.key)) throw TicketingException('A part on this job is no longer in inventory.');
       lines[e.key] = JobLine(itemId: e.key, quantity: e.value);
     }
     return lines;
@@ -209,13 +261,14 @@ class TicketingRepository {
   // gives back everything the job holds. returns the new lines, the stock
   // values to save and a 'returned' history row per part.
   Future<(Map<String, JobLine>, Map<String, int>, List<HistoryEntry>)> _returnAll(Job j) async {
+    final inventory = await _inventoryFor(j.lines.values.where((line) => line.held != 0).map((line) => line.itemId));
     final lines = <String, JobLine>{};
     final stock = <String, int>{};
     final rows = <HistoryEntry>[];
     for (final line in j.lines.values) {
       lines[line.itemId] = line.copyWith(held: 0);
       if (line.held == 0) continue;
-      final item = await getInventoryItem(line.itemId);
+      final item = inventory[line.itemId];
       // an item deleted from the inventory page has nowhere to go back to
       if (item == null) continue;
       stock[line.itemId] = item.stock + line.held;
@@ -286,8 +339,7 @@ class TicketingRepository {
   }) async {
     final name = jobName == null ? null : _checkName(jobName);
     if (requestedBy != null && requestedBy.trim().isEmpty) throw TicketingException('Choose who the job is for.');
-    return _retrying(() async {
-      final j = await _requireJob(jobId);
+    return _changeJob(jobId, (j) async {
       final newLines = parts == null ? null : await _newLines(parts);
       final changesParts = newLines != null && _describeParts(newLines) != _describeParts(j.lines);
       _check(Permissions.canEdit(user, j, changesParts: changesParts));
@@ -300,11 +352,9 @@ class TicketingRepository {
       );
       final before = _describe(j);
       final after = _describe(changed);
-      if (before == after) return j;
+      if (before == after) return null;
       final rows = [_history(HistoryType.edited, j, from: before, to: after)];
-      final next = _next(changed, rows);
-      await store.update(_save(next, rows));
-      return next;
+      return _JobChange(changed, rows);
     });
   }
 
@@ -321,36 +371,65 @@ class TicketingRepository {
 
   // the first claim takes every part out of inventory (blocked if any is
   // short); later claimers just join the job
-  Future<Job> claim(String jobId) => _retrying(() async {
+  Future<Job> claim(String jobId) => _claim(jobId);
+
+  Future<Job> _claim(String jobId, {bool distinguishDenial = false}) => _retrying(() async {
         final j = await _requireJob(jobId);
-        final stock = await stockFor(j);
-        _check(Permissions.canClaim(user, j, stock));
-        final now = _now;
-        final claimers = {...j.claimers, user.uid: now};
-
-        if (j.status == JobStatus.inProgress) {
-          final rows = [_history(HistoryType.claimed, j, to: user.uid)];
-          final next = _next(j.copyWith(claimers: claimers), rows);
-          await store.update(_save(next, rows));
-          return next;
+        final stock = j.status == JobStatus.requested ? await stockFor(j) : const <String, InventoryItem>{};
+        final check = Permissions.checkClaim(user, j, stock);
+        if (check.reason case final reason?) {
+          if (check.canWait) throw _ClaimDeferred(reason);
+          throw TicketingException(reason);
         }
-
-        final rows = <HistoryEntry>[];
-        final newStock = <String, int>{};
-        final lines = <String, JobLine>{};
-        for (final line in j.lines.values) {
-          final have = stock[line.itemId]!.stock;
-          newStock[line.itemId] = have - line.quantity;
-          lines[line.itemId] = line.copyWith(held: line.quantity);
-          rows.add(_history(HistoryType.reserved, j, itemId: line.itemId,
-              from: '$have', to: '${have - line.quantity}', quantityChange: -line.quantity));
-        }
-        rows.add(_history(HistoryType.claimed, j, to: user.uid));
-        final next = _next(
-            j.copyWith(claimers: claimers, lines: lines, status: JobStatus.inProgress, claimedAt: () => now), rows);
-        await store.update(_save(next, rows, newStock));
-        return next;
+        return _commitJobChange(
+          _prepareClaim(j, stock),
+          write: distinguishDenial ? (writes) => _saveAutomaticClaim(j, stock, writes) : null,
+        );
       });
+
+  _JobChange _prepareClaim(Job job, Map<String, InventoryItem> stock) {
+    final now = _now;
+    final claimers = {...job.claimers, user.uid: now};
+    if (job.status == JobStatus.inProgress) {
+      return _JobChange(job.copyWith(claimers: claimers), [_history(HistoryType.claimed, job, to: user.uid)]);
+    }
+
+    final rows = <HistoryEntry>[];
+    final newStock = <String, int>{};
+    final lines = <String, JobLine>{};
+    for (final line in job.lines.values) {
+      final have = stock[line.itemId]!.stock;
+      newStock[line.itemId] = have - line.quantity;
+      lines[line.itemId] = line.copyWith(held: line.quantity);
+      rows.add(_history(HistoryType.reserved, job, itemId: line.itemId,
+          from: '$have', to: '${have - line.quantity}', quantityChange: -line.quantity));
+    }
+    rows.add(_history(HistoryType.claimed, job, to: user.uid));
+    return _JobChange(
+      job.copyWith(claimers: claimers, lines: lines, status: JobStatus.inProgress, claimedAt: () => now),
+      rows,
+      stock: newStock,
+    );
+  }
+
+  Future<void> _saveAutomaticClaim(
+    Job job,
+    Map<String, InventoryItem> stock,
+    Map<String, Object?> writes,
+  ) async {
+    try {
+      await store.update(writes);
+    } on TicketingWriteRejected {
+      // Firebase reports stale saves and permission denials with the same error.
+      final current = await _requireJob(job.jobId);
+      if (current.rev != job.rev) rethrow;
+      if (job.status == JobStatus.requested) {
+        final currentStock = await stockFor(current);
+        if (job.lines.keys.any((id) => stock[id]?.stock != currentStock[id]?.stock)) rethrow;
+      }
+      throw TicketingException('The job could not be claimed. Check that you are signed in and have permission.');
+    }
+  }
 
   // a claimer (or an admin) adds another scholar to an in-progress job. the
   // parts were already taken by the first claim, so no stock changes. the
@@ -358,13 +437,10 @@ class TicketingRepository {
   Future<Job> addClaimer(String jobId, String uid) async {
     final who = uid.trim();
     if (who.isEmpty) throw TicketingException('Choose a scholar to add.');
-    return _retrying(() async {
-      final j = await _requireJob(jobId);
+    return _changeJob(jobId, (j) {
       _check(Permissions.canAddClaimer(user, j, who));
       final rows = [_history(HistoryType.claimed, j, to: who)];
-      final next = _next(j.copyWith(claimers: {...j.claimers, who: _now}), rows);
-      await store.update(_save(next, rows));
-      return next;
+      return _JobChange(j.copyWith(claimers: {...j.claimers, who: _now}), rows);
     });
   }
 
@@ -373,24 +449,22 @@ class TicketingRepository {
   // requested and everything it holds goes back to inventory.
   Future<Job> unclaim(String jobId, {String? claimerUid}) {
     final who = claimerUid ?? user.uid;
-    return _retrying(() async {
-      final j = await _requireJob(jobId);
+    return _changeJob(jobId, (j) async {
       _check(Permissions.canUnclaim(user, j, who));
       final claimers = {...j.claimers}..remove(who);
       final left = _history(HistoryType.unclaimed, j, from: who);
 
       if (claimers.isNotEmpty) {
-        final next = _next(j.copyWith(claimers: claimers), [left]);
-        await store.update(_save(next, [left]));
-        return next;
+        return _JobChange(j.copyWith(claimers: claimers), [left]);
       }
 
       final (lines, stock, returned) = await _returnAll(j);
       final rows = [...returned, left];
-      final next = _next(
-          j.copyWith(claimers: const {}, lines: lines, status: JobStatus.requested, claimedAt: () => null), rows);
-      await store.update(_save(next, rows, stock));
-      return next;
+      return _JobChange(
+        j.copyWith(claimers: const {}, lines: lines, status: JobStatus.requested, claimedAt: () => null),
+        rows,
+        stock: stock,
+      );
     });
   }
 
@@ -402,10 +476,9 @@ class TicketingRepository {
   //
   // the person creating the remake then claims it, which pulls the
   // replacements from inventory. that's a second save, because one save can't
-  // both scrap and take the same part under the stock rule. if any replacement
-  // is short (or the claim fails), the remake stays unclaimed in requested and
-  // whoever claims it later pulls the parts. check the returned job's status
-  // to tell which.
+  // both scrap and take the same part under the stock rule. short stock or a
+  // concurrent save may leave the remake waiting in requested. other claim
+  // failures are reported with the ID of the remake that was already saved.
   //
   // defects maps inventory item id -> how many were defective and why.
   Future<Job> createRemake(String jobId, {
@@ -418,19 +491,20 @@ class TicketingRepository {
   }) async {
     if (defects.isEmpty) throw TicketingException('Select at least one defective part.');
     for (final d in defects.values) {
-      if (d.count <= 0) throw TicketingException('Each defective part needs a count of at least 1.');
-      if (d.reason.trim().length > maxReasonLength) {
+      if (!Defect.isCountPositive(d.count)) throw TicketingException('Each defective part needs a count of at least 1.');
+      if (!Defect.isReasonValid(d.reason)) {
         throw TicketingException('Reasons must be $maxReasonLength characters or fewer.');
       }
     }
     final name = jobName == null ? null : _checkName(jobName);
     final firstComment = comment.trim().isEmpty ? null : _checkComment(comment);
 
+    // Avoid consuming a job number when the original cannot be remade.
     _check(Permissions.canCreateRemake(user, await _requireJob(jobId)));
     // taken once, before any retry
     final remakeId = Job.formatId(await store.nextNumber(jobCounterPath));
 
-    return _retrying(() async {
+    final remake = await _retrying(() async {
       final j = await _requireJob(jobId);
       _check(Permissions.canCreateRemake(user, j));
       final now = _now;
@@ -439,12 +513,18 @@ class TicketingRepository {
       final rows = <HistoryEntry>[];
       final lines = {...j.lines};
       final remakeLines = <String, JobLine>{};
+      // keep validation in input order while overlapping the inventory reads
+      final inventory = await _inventoryFor(
+        defects.entries
+            .takeWhile((entry) => entry.value.count <= (j.lines[entry.key]?.held ?? 0))
+            .map((entry) => entry.key),
+      );
       for (final e in defects.entries) {
         final line = j.lines[e.key] ?? (throw TicketingException('A defective part isn\'t on this job.'));
         if (e.value.count > line.held) {
           throw TicketingException('This job only has ${line.held} of one of the defective parts.');
         }
-        if (await getInventoryItem(e.key) == null) {
+        if (!inventory.containsKey(e.key)) {
           throw TicketingException('A defective part is no longer in inventory, so it can\'t be reordered.');
         }
         cleaned[e.key] = Defect(count: e.value.count, reason: e.value.reason.trim());
@@ -484,21 +564,26 @@ class TicketingRepository {
         if (c != null) '$commentsPath/${c.id}': c.toJson(),
       });
       return remake;
-    }).then((remake) async {
-      try {
-        return await claim(remake.jobId);
-      } on TicketingException {
-        // short stock, or someone else got there first: it waits in requested
-        return await getJob(remake.jobId) ?? remake;
-      }
     });
+
+    try {
+      try {
+        return await _claim(remake.jobId, distinguishDenial: true);
+      } on _ClaimDeferred {
+        return await _requireJob(remake.jobId);
+      } on _WriteConflict {
+        return await _requireJob(remake.jobId);
+      }
+    } on TicketingException catch (error) {
+      throw TicketingException('Created remake ${remake.jobId}, but it could not be claimed: ${error.message}');
+    }
   }
 
   // jobs made to replace this one, oldest first, by following remadeAs
   Future<List<Job>> remakeChain(String jobId) async {
     final out = <Job>[];
     var next = (await getJob(jobId))?.remadeAs;
-    while (next != null && out.length < 50) {
+    while (next != null && out.length < _maxRemakeChainLength) {
       final j = await getJob(next);
       if (j == null) break;
       out.add(j);
@@ -508,24 +593,18 @@ class TicketingRepository {
   }
 
   // the arm is built. the parts were already taken at claim, so stock doesn't change.
-  Future<Job> complete(String jobId) => _retrying(() async {
-        final j = await _requireJob(jobId);
+  Future<Job> complete(String jobId) => _changeJob(jobId, (j) {
         _check(Permissions.canComplete(user, j));
         final rows = [_history(HistoryType.completed, j, from: j.status.name, to: JobStatus.completed.name)];
-        final next = _next(j.copyWith(status: JobStatus.completed, completedAt: _now), rows);
-        await store.update(_save(next, rows));
-        return next;
+        return _JobChange(j.copyWith(status: JobStatus.completed, completedAt: _now), rows);
       });
 
   // the requester or an admin closes the job. anything it holds goes back to inventory.
-  Future<Job> cancel(String jobId) => _retrying(() async {
-        final j = await _requireJob(jobId);
+  Future<Job> cancel(String jobId) => _changeJob(jobId, (j) async {
         _check(Permissions.canCancel(user, j));
         final (lines, stock, returned) = await _returnAll(j);
         final rows = [...returned, _history(HistoryType.cancelled, j, from: j.status.name, to: JobStatus.cancelled.name)];
-        final next = _next(j.copyWith(lines: lines, status: JobStatus.cancelled), rows);
-        await store.update(_save(next, rows, stock));
-        return next;
+        return _JobChange(j.copyWith(lines: lines, status: JobStatus.cancelled), rows, stock: stock);
       });
 
   // ---------------------------------------------------------------- comments

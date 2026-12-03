@@ -67,7 +67,13 @@ class Permissions {
     };
   }
 
-  static String? _closedReason(Job j) => j.isClosed ? 'This job is ${j.status.name} and can no longer change.' : null;
+  static const _unknownStatusReason = 'This job has an unknown status and can no longer change.';
+
+  static String? _closedReason(Job j) => switch (j.status) {
+        JobStatus.unknown => _unknownStatusReason,
+        JobStatus.requested || JobStatus.inProgress => null,
+        _ => 'This job is ${j.status.name} and can no longer change.',
+      };
 
   static bool _claimerOrAdmin(TicketingUser user, Job j) => user.isAdmin || j.isClaimedBy(user.uid);
 
@@ -81,21 +87,22 @@ class Permissions {
 
   // the first claim takes every part out of inventory, so it needs all of them
   // on hand. joining a job that's already in progress takes nothing.
-  static String? canClaim(TicketingUser user, Job j, Map<String, InventoryItem> stock) {
-    final closed = _closedReason(j);
-    if (closed != null) return closed;
-    if (j.isClaimedBy(user.uid)) return 'You already claimed this job.';
+  static String? canClaim(TicketingUser user, Job j, Map<String, InventoryItem> stock) =>
+      checkClaim(user, j, stock).reason;
+
+  static ({String? reason, bool canWait}) checkClaim(TicketingUser user, Job j, Map<String, InventoryItem> stock) {
+    if (_closedReason(j) case final reason?) return (reason: reason, canWait: false);
+    if (j.isClaimedBy(user.uid)) return (reason: 'You already claimed this job.', canWait: true);
     if (j.status == JobStatus.requested) {
       final short = shortParts(j, stock);
-      if (short.isNotEmpty) return 'Not enough in inventory: ${short.join(', ')}.';
+      if (short.isNotEmpty) return (reason: 'Not enough in inventory: ${short.join(', ')}.', canWait: true);
     }
-    return null;
+    return (reason: null, canWait: false);
   }
 
   // a claimer can remove themselves; an admin can remove anyone
   static String? canUnclaim(TicketingUser user, Job j, String claimerUid) {
-    final closed = _closedReason(j);
-    if (closed != null) return closed;
+    if (_closedReason(j) case final reason?) return reason;
     if (!j.isClaimedBy(claimerUid)) return 'That person hasn\'t claimed this job.';
     if (claimerUid != user.uid && !user.isAdmin) return 'Only admins can unclaim someone else.';
     return null;
@@ -104,8 +111,7 @@ class Permissions {
   // a claimer (or an admin) brings another scholar onto an in-progress job.
   // only the first claim takes parts, so adding someone changes no stock.
   static String? canAddClaimer(TicketingUser user, Job j, String uid) {
-    final closed = _closedReason(j);
-    if (closed != null) return closed;
+    if (_closedReason(j) case final reason?) return reason;
     if (j.status != JobStatus.inProgress) return 'Claim the job before adding other scholars.';
     if (!_claimerOrAdmin(user, j)) return 'Only people who claimed this job, or an admin, can add scholars to it.';
     if (j.isClaimedBy(uid)) return 'That person is already on this job.';
@@ -121,8 +127,7 @@ class Permissions {
   // the requester changes their job. the parts list can only change before
   // anyone claims it, because claiming takes those parts out of inventory.
   static String? canEdit(TicketingUser user, Job j, {bool changesParts = false}) {
-    final closed = _closedReason(j);
-    if (closed != null) return closed;
+    if (_closedReason(j) case final reason?) return reason;
     if (!user.isAdmin && !j.isRequester(user.uid)) return 'Only the person who requested this job, or an admin, can edit it.';
     if (changesParts && j.status != JobStatus.requested) {
       return 'The parts can\'t change once the job is claimed. Unclaim it first.';
@@ -131,8 +136,7 @@ class Permissions {
   }
 
   static String? canCancel(TicketingUser user, Job j) {
-    final closed = _closedReason(j);
-    if (closed != null) return closed;
+    if (_closedReason(j) case final reason?) return reason;
     if (!user.isAdmin && !j.isRequester(user.uid)) return 'Only the person who requested this job, or an admin, can cancel it.';
     return null;
   }
@@ -153,6 +157,7 @@ class Permissions {
       user.departments.any(commentDepartments.contains);
 
   static String? canComment(TicketingUser user, Job j) {
+    if (j.status == JobStatus.unknown) return _unknownStatusReason;
     if (_mayComment(user, j)) return null;
     return 'Only people on this job, admins, and the Quality, Manufacturing and Production teams can comment here.';
   }

@@ -51,6 +51,7 @@ class PageLogic {
         JobStatus.completed => 'Completed',
         JobStatus.cancelled => 'Cancelled',
         JobStatus.remade => 'Failed',
+        JobStatus.unknown => 'Unknown status',
       };
 
   static String priorityLabel(JobPriority? p) => switch (p) {
@@ -151,6 +152,7 @@ class PageLogic {
             ? '$who created remake ${jobRef(h.jobId)}'
             : '$who requested ${jobRef(h.jobId)}',
         HistoryType.edited => '$who edited ${jobRef(h.jobId)}',
+        HistoryType.unknown => 'Unrecognized change for ${jobRef(h.jobId)}',
         HistoryType.claimed => h.to != null && h.to != h.user
             ? '$who added ${nameOf(h.to!)} to ${jobRef(h.jobId)}'
             : '$who claimed ${jobRef(h.jobId)}',
@@ -167,6 +169,14 @@ class PageLogic {
       entries.add(LogEntry(jobId: h.jobId, text: text, time: h.timestamp, kind: kind));
     }
     if (filter == LogFilter.all) {
+      for (final job in jobs.values.where((job) => job.status == JobStatus.unknown)) {
+        entries.add(LogEntry(
+          jobId: job.jobId,
+          text: '${jobRef(job.jobId)} has an unknown status',
+          time: job.updatedAt,
+          kind: LogKind.other,
+        ));
+      }
       for (final c in comments) {
         entries.add(LogEntry(
           jobId: c.jobId,

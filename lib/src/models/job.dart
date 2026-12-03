@@ -47,6 +47,11 @@ class Defect {
   final int count;
   final String reason;
 
+  static const maxReasonLength = 500;
+
+  static bool isCountPositive(int count) => count > 0;
+  static bool isReasonValid(String reason) => reason.trim().length <= maxReasonLength;
+
   factory Defect.fromJson(Object? json) {
     final m = asJsonMap(json);
     return Defect(count: readInt(m['count']), reason: readString(m['reason']));
@@ -145,7 +150,7 @@ class Job {
         for (final e in asJsonMap(m['claimers']).entries)
           if (readDate(e.value) != null) e.key: readDate(e.value)!,
       },
-      status: enumFromName(JobStatus.values, m['status']) ?? JobStatus.requested,
+      status: enumFromName(JobStatus.values, m['status']) ?? JobStatus.unknown,
       neededBy: readDay(m['neededBy']) ?? created,
       priority: enumFromName(JobPriority.values, m['priority']),
       createdAt: created,
@@ -168,7 +173,7 @@ class Job {
         'submittedBy': submittedBy,
         'lines': {for (final l in lines.values) l.itemId: l.toJson()},
         'claimers': claimers.isEmpty ? null : {for (final e in claimers.entries) e.key: writeDate(e.value)},
-        'status': status.name,
+        'status': status == JobStatus.unknown ? (throw StateError('Unknown job status')) : status.name,
         'neededBy': writeDay(neededBy),
         'priority': priority?.name,
         'createdAt': writeDate(createdAt),
@@ -183,7 +188,7 @@ class Job {
         'defects': defects.isEmpty ? null : {for (final e in defects.entries) e.key: e.value.toJson()},
       });
 
-  // nullable fields take a function so they can be cleared: claimedAt: () => null
+  // priority and claimedAt take a function so they can be cleared: claimedAt: () => null
   Job copyWith({
     String? jobName,
     String? requestedBy,

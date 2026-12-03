@@ -23,8 +23,8 @@ cd preview && flutter pub get && cd ..
 
 - **Flutter:** use the stable channel. It's developed on Flutter 3.50.
 - **Firebase emulator tests only:** Node and Java, then `cd rules_test && npm install`.
-- **Mockups:** the owner's hand-drawn mockups (`Ticketing #1–4.jpeg`) aren't
-  in the repo. Ask the owner for them if your part has a screen.
+- **Mockups:** the owner's hand-drawn mockups (`Ticketing #1–4.jpeg`) are
+  one level above the `ticketing/` repository, in the parent folder.
 - **lsicompapp:** expected as a sibling folder. lsicompapp's `pubspec.yaml`
   points here with `path: ../Ticketing System/ticketing`, so keep that
   layout or change the path.
@@ -116,8 +116,7 @@ redraws on its own. Screens never write to the store directly.
 - **Comments:** short, lowercase `//` comments explaining *why*, like the
   existing files.
 - **Formatting:** this package formats at 120 columns
-  (`dart format -l 120 <file>`), except `job_popup.dart` and its test,
-  which use the default 80. Match the file you're in.
+  (`dart format -l 120 <file>`).
 - **Material:** keep `package:flutter/material.dart` with the existing
   `// ignore: deprecated_member_use` comment. lsicompapp still uses it.
 - **Tests:** every change comes with tests, including the "should be

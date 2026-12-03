@@ -8,7 +8,8 @@
 // cancel it while it's open. creating a remake from an in-progress or
 // completed job closes it as remade. completed, cancelled and remade jobs
 // belong on the Log tab.
-enum JobStatus { requested, inProgress, completed, cancelled, remade }
+// unknown is a read-only fallback for unrecognized stored statuses.
+enum JobStatus { requested, inProgress, completed, cancelled, remade, unknown }
 
 // optional on a job; set on the Add Job form
 enum JobPriority { low, medium, high }
@@ -33,6 +34,8 @@ enum HistoryType {
   cancelled,
   // the job was closed as remade; 'to' is the new remake ticket's id
   remade,
+  // Read-only fallback for unrecognized stored types.
+  unknown,
 }
 
 // reads a stored enum name, or returns null when it is missing or unknown so

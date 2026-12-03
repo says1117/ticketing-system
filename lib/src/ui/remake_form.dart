@@ -20,7 +20,6 @@ import '../models/enums.dart';
 import '../models/inventory_item.dart';
 import '../models/job.dart';
 import 'form_fields.dart';
-import 'job_form.dart' show PartThumbnail;
 import 'page_logic.dart';
 import 'remake_logic.dart';
 
@@ -381,7 +380,7 @@ class _RemakeFormState extends State<RemakeForm> {
                 ]),
               ),
               if (picked) ...[
-                _stepButton(
+                partStepButton(
                     Icons.remove,
                     'Fewer',
                     part!.count > 1 ? () => setState(() => _draft.setCount(id, part.count - 1)) : null,
@@ -391,7 +390,7 @@ class _RemakeFormState extends State<RemakeForm> {
                   child:
                       Text('${part.count}', key: Key('remake-qty-$id'), textAlign: TextAlign.center, style: style.text),
                 ),
-                _stepButton(
+                partStepButton(
                     Icons.add,
                     'More',
                     part.count < max ? () => setState(() => _draft.setCount(id, part.count + 1)) : null,
@@ -422,12 +421,4 @@ class _RemakeFormState extends State<RemakeForm> {
       ]),
     );
   }
-
-  Widget _stepButton(IconData icon, String tooltip, VoidCallback? onTap, Key key) => IconButton(
-        key: key,
-        tooltip: tooltip,
-        constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
-        icon: Icon(icon, size: 20),
-        onPressed: onTap,
-      );
 }

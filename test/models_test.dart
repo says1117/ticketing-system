@@ -59,6 +59,19 @@ void main() {
       expect(j.lines['-a']!.quantity, 5);
     });
 
+    test('keeps jobs with missing or unknown statuses read-only', () {
+      const user = TicketingUser(uid: 'req', role: Role.admin);
+      for (final status in [null, 'futureStatus']) {
+        final j = Job.fromJson('JOB-0042', {'requestedBy': 'req', 'status': status});
+        expect(j.status.name, 'unknown');
+        expect(j.isOpen, isFalse);
+        expect(Permissions.canClaim(user, j, {}), isNotNull);
+        expect(Permissions.canEdit(user, j), isNotNull);
+        expect(Permissions.canComment(user, j), isNotNull);
+        expect(() => j.toJson(), throwsStateError);
+      }
+    });
+
     test('remake fields round trip, and a remake is labelled as one', () {
       final r = Job(
         jobId: 'JOB-0043', jobName: 'Left arm, patient A', requestedBy: 'req', submittedBy: 'qa',
@@ -103,6 +116,14 @@ void main() {
   });
 
   group('HistoryEntry', () {
+    test('does not label an unrecognized history type as an edit', () {
+      final h = HistoryEntry.fromJson('h3', {
+        'jobId': 'JOB-0042', 'type': 'futureAction', 'user': 'man',
+      });
+      expect(h.type.name, 'unknown');
+      expect(() => h.toJson(), throwsStateError);
+    });
+
     test('round trips, with an optional item', () {
       final h = HistoryEntry(id: 'h1', jobId: 'JOB-0001', itemId: '-a', type: HistoryType.reserved,
           from: '12', to: '7', quantityChange: -5, user: 'man', timestamp: t0);

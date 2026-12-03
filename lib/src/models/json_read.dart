@@ -33,9 +33,6 @@ int? readOptionalInt(Object? value) {
   return null;
 }
 
-bool readBool(Object? value, [bool fallback = false]) =>
-    value is bool ? value : fallback;
-
 // dates are stored as UTC ISO 8601 strings, the same as the rest of lsicompapp
 DateTime? readDate(Object? value) =>
     value is String ? DateTime.tryParse(value)?.toUtc() : null;

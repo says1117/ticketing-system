@@ -25,14 +25,14 @@ void main() {
     expect((rules['rules'] as Map).keys, ['ticketing']);
   });
 
-  test('every status and history type is allowed', () {
+  test('every writable status and history type is allowed', () {
     final status = (job['status'] as Map)['.validate'] as String;
     for (final s in JobStatus.values) {
-      expect(status, contains(s.name));
+      expect(status.contains(s.name), s != JobStatus.unknown);
     }
     final types = (((ticketing['history'] as Map)['\$historyId'] as Map)['type'] as Map)['.validate'] as String;
     for (final t in HistoryType.values) {
-      expect(types, contains(t.name));
+      expect(types.contains(t.name), t != HistoryType.unknown);
     }
   });
 

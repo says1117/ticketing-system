@@ -110,8 +110,18 @@ void main() {
 
   group('result message', () {
     test('claimed: the parts were taken', () {
-      expect(RemakeDraft.outcomeMessage(remake(JobStatus.inProgress), stock(0)),
+      final claimed = remake(JobStatus.inProgress).copyWith(claimers: {'man': DateTime.utc(2026)});
+      expect(RemakeDraft.outcomeMessage(claimed, stock(0)),
           contains('You claimed it and the replacement parts were taken'));
+    });
+    test('reports when another scholar claimed the remake', () {
+      final claimed = remake(JobStatus.inProgress).copyWith(claimers: {'other': DateTime.utc(2026)});
+      expect(RemakeDraft.outcomeMessage(claimed, stock(0)), 'Created remake JOB-0002. Another scholar claimed it.');
+    });
+    test('reports a saved remake whose status has changed without calling it waiting', () {
+      for (final status in [JobStatus.completed, JobStatus.cancelled, JobStatus.remade, JobStatus.unknown]) {
+        expect(RemakeDraft.outcomeMessage(remake(status), stock(0)), 'Created remake JOB-0002.');
+      }
     });
     test('waiting: names the short parts', () {
       final m = RemakeDraft.outcomeMessage(remake(JobStatus.requested), stock(1));

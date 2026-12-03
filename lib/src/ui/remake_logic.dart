@@ -5,7 +5,6 @@
 // the repository checks all of this again on save. these exist so the form
 // can explain a problem next to the field instead of after a round trip.
 
-import '../data/ticketing_repository.dart';
 import '../models/enums.dart';
 import '../models/inventory_item.dart';
 import '../models/job.dart';
@@ -57,7 +56,7 @@ class RemakeDraft {
     final part = picked[itemId];
     if (part == null) return null;
     final max = maxFor(itemId);
-    if (part.count < 1) return 'Enter at least 1.';
+    if (!Defect.isCountPositive(part.count)) return 'Enter at least 1.';
     if (part.count > max) return 'This job only has $max.';
     return null;
   }
@@ -65,8 +64,9 @@ class RemakeDraft {
   String? reasonError(String itemId) {
     final part = picked[itemId];
     if (part == null) return null;
-    const max = TicketingRepository.maxReasonLength;
-    return part.reason.trim().length > max ? 'Keep the reason to $max characters or fewer.' : null;
+    return Defect.isReasonValid(part.reason)
+        ? null
+        : 'Keep the reason to ${Defect.maxReasonLength} characters or fewer.';
   }
 
   bool get isValid =>
@@ -79,18 +79,31 @@ class RemakeDraft {
 
   // ---------------------------------------------------------------- after saving
 
-  // createRemake claims the remake for its creator when the replacements are
-  // on hand. stock is the inventory as it is now (stockFor(remake)).
-  static String outcomeMessage(Job remake, Map<String, InventoryItem> stock) {
-    if (remake.status == JobStatus.inProgress) {
-      return 'Created remake ${remake.jobId}. You claimed it and the replacement parts were taken from inventory.';
+  static String _savedNotice(Job remake) => 'Created remake ${remake.jobId}.';
+
+  static Future<String> savedOutcomeMessage(Job remake, Future<Map<String, InventoryItem>> Function(Job) stockFor) async {
+    if (remake.status != JobStatus.requested) return outcomeMessage(remake, const {});
+    try {
+      return outcomeMessage(remake, await stockFor(remake));
+    } catch (_) {
+      // The remake was saved even if inventory cannot be read.
+      return _savedNotice(remake);
     }
+  }
+
+  static String outcomeMessage(Job remake, Map<String, InventoryItem> stock) {
+    final saved = _savedNotice(remake);
+    if (remake.status == JobStatus.inProgress) {
+      return remake.isClaimedBy(remake.submittedBy)
+          ? '$saved You claimed it and the replacement parts were taken from inventory.'
+          : '$saved Another scholar claimed it.';
+    }
+    if (remake.status != JobStatus.requested) return saved;
     final short = Permissions.shortParts(remake, stock);
     if (short.isEmpty) {
-      // the claim lost a race (someone else took the parts or the job first)
-      return 'Created remake ${remake.jobId}. It\'s waiting in Requested; claim it from there.';
+      return '$saved It\'s waiting in Requested; claim it from there.';
     }
-    return 'Created remake ${remake.jobId}. Not enough in inventory to claim it: ${short.join(', ')}. '
+    return '$saved Not enough in inventory to claim it: ${short.join(', ')}. '
         'It\'s waiting in Requested until the parts arrive.';
   }
 }

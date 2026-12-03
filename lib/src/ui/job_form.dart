@@ -23,6 +23,8 @@ import '../rules/permissions.dart';
 import 'form_fields.dart';
 import 'page_logic.dart';
 
+export 'form_fields.dart' show PartThumbnail;
+
 Future<Job?> showJobForm(
   BuildContext context, {
   required TicketingRepository repository,
@@ -387,49 +389,21 @@ class _JobFormState extends State<JobForm> {
         if (partsLocked)
           Padding(padding: const EdgeInsets.only(right: 12), child: Text('× $quantity', style: _text))
         else ...[
-          _stepButton(Icons.remove, 'Fewer', quantity > 1 ? () => setState(() => _parts[itemId] = quantity - 1) : null,
+          partStepButton(
+              Icons.remove,
+              'Fewer',
+              quantity > 1 ? () => setState(() => _parts[itemId] = quantity - 1) : null,
               Key('form-minus-$itemId')),
           SizedBox(
             width: 36,
             child: Text('$quantity', key: Key('form-qty-$itemId'), textAlign: TextAlign.center, style: _text),
           ),
-          _stepButton(Icons.add, 'More', () => setState(() => _parts[itemId] = quantity + 1), Key('form-plus-$itemId')),
-          _stepButton(Icons.close, 'Remove part', () => setState(() => _parts.remove(itemId)), Key('form-remove-$itemId')),
+          partStepButton(
+              Icons.add, 'More', () => setState(() => _parts[itemId] = quantity + 1), Key('form-plus-$itemId')),
+          partStepButton(
+              Icons.close, 'Remove part', () => setState(() => _parts.remove(itemId)), Key('form-remove-$itemId')),
         ],
       ]),
-    );
-  }
-
-  Widget _stepButton(IconData icon, String tooltip, VoidCallback? onTap, Key key) => IconButton(
-        key: key,
-        tooltip: tooltip,
-        constraints: const BoxConstraints(minWidth: 40, minHeight: 44),
-        icon: Icon(icon, size: 20),
-        onPressed: onTap,
-      );
-}
-
-// the inventory item's photo, or a placeholder when there's none or it won't load
-class PartThumbnail extends StatelessWidget {
-  const PartThumbnail({super.key, required this.url, this.size = 40});
-  final String url;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final placeholder = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: Theme.of(context).canvasColor,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Icon(Icons.precision_manufacturing_outlined, size: size * 0.55, color: Theme.of(context).hintColor),
-    );
-    if (url.isEmpty) return placeholder;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(6),
-      child: Image.network(url, width: size, height: size, fit: BoxFit.cover, errorBuilder: (_, __, ___) => placeholder),
     );
   }
 }
