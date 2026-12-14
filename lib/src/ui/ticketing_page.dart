@@ -55,8 +55,7 @@ class TicketingPage extends StatefulWidget {
   State<TicketingPage> createState() => _TicketingPageState();
 }
 
-class _TicketingPageState extends State<TicketingPage>
-    with LiveTicketingState<TicketingPage> {
+class _TicketingPageState extends State<TicketingPage> with LiveTicketingState<TicketingPage> {
   List<Job> _jobs = const [];
   List<HistoryEntry> _history = const [];
   List<Comment> _comments = const [];
@@ -131,13 +130,13 @@ class _TicketingPageState extends State<TicketingPage>
     }
   }
 
-  void _claim(Job j) => _run(j.jobId, () => repo.claim(j.jobId), 'Claimed ${j.jobId}. Its parts were taken from inventory.');
+  void _claim(Job j) =>
+      _run(j.jobId, () => repo.claim(j.jobId), 'Claimed ${j.jobId}. Its parts were taken from inventory.');
 
-  void _openJob(Job j) =>
-      widget.onOpenJob != null
-          ? widget.onOpenJob!(j.jobId)
-          : showJobPopup(context, repository: repo, nameOf: widget.nameOf,
-              people: widget.people, jobId: j.jobId, onEditJob: widget.onEditJob);
+  void _openJob(Job j) => widget.onOpenJob != null
+      ? widget.onOpenJob!(j.jobId)
+      : showJobPopup(context,
+          repository: repo, nameOf: widget.nameOf, people: widget.people, jobId: j.jobId, onEditJob: widget.onEditJob);
 
   Future<void> _addJob() async {
     if (widget.onAddJob != null) return widget.onAddJob!();
@@ -278,37 +277,53 @@ class _TicketingPageState extends State<TicketingPage>
 
   Widget _sortDropdown() {
     final label = Text('Sort by', style: _mutedStyle);
-    if (_tab == JobTab.log) {
-      return Row(mainAxisSize: MainAxisSize.min, children: [
-        label,
-        const SizedBox(width: 8),
-        DropdownButton<bool>(
-          key: const Key('sort-dropdown'),
-          value: _logNewestFirst,
-          style: _cellStyle,
-          underline: const SizedBox(),
-          items: const [
-            DropdownMenuItem(value: true, child: Text('Newest first')),
-            DropdownMenuItem(value: false, child: Text('Oldest first')),
-          ],
-          onChanged: (v) => setState(() => _logNewestFirst = v ?? true),
-        ),
-      ]);
-    }
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      label,
-      const SizedBox(width: 8),
-      DropdownButton<JobSort>(
+    final dropdown = _tab == JobTab.log
+        ? _accentDropdown<bool>(
+            value: _logNewestFirst,
+            options: const {true: 'Newest first', false: 'Oldest first'},
+            onChanged: (v) => setState(() => _logNewestFirst = v ?? true),
+          )
+        : _accentDropdown<JobSort>(
+            value: _sort[_tab]!,
+            options: {for (final s in PageLogic.sortsFor(_tab)) s: PageLogic.sortLabel(s)},
+            onChanged: (v) => setState(() => _sort[_tab] = v ?? _sort[_tab]!),
+          );
+    return Row(mainAxisSize: MainAxisSize.min, children: [label, const SizedBox(width: 8), dropdown]);
+  }
+
+  // a dropdown in the page's colors: the menu uses the card color, and the
+  // current option, the hover highlight and the arrow use the accent
+  Widget _accentDropdown<T>({
+    required T value,
+    required Map<T, String> options,
+    required ValueChanged<T?> onChanged,
+  }) {
+    final highlight = _accent.withValues(alpha: 0.18);
+    return Theme(
+      data: _theme.copyWith(
+          focusColor: highlight, hoverColor: highlight, highlightColor: highlight, splashColor: highlight),
+      child: DropdownButton<T>(
         key: const Key('sort-dropdown'),
-        value: _sort[_tab],
+        value: value,
         style: _cellStyle,
         underline: const SizedBox(),
-        items: [
-          for (final s in PageLogic.sortsFor(_tab)) DropdownMenuItem(value: s, child: Text(PageLogic.sortLabel(s))),
+        dropdownColor: _theme.cardColor,
+        iconEnabledColor: _accent,
+        // the closed button shows the plain label; the open menu marks the current option
+        selectedItemBuilder: (_) => [
+          for (final text in options.values) Align(alignment: Alignment.centerLeft, child: Text(text)),
         ],
-        onChanged: (v) => setState(() => _sort[_tab] = v ?? _sort[_tab]!),
+        items: [
+          for (final e in options.entries)
+            DropdownMenuItem(
+              value: e.key,
+              child:
+                  Text(e.value, style: e.key == value ? TextStyle(color: _accent, fontWeight: FontWeight.w600) : null),
+            ),
+        ],
+        onChanged: onChanged,
       ),
-    ]);
+    );
   }
 
   Widget _tabsAndSort(bool wide) {
@@ -364,7 +379,8 @@ class _TicketingPageState extends State<TicketingPage>
 
   Widget _body(bool wide) {
     if (_loadError.isNotEmpty) {
-      return Center(child: Text(_loadError, textAlign: TextAlign.center, style: _cellStyle.copyWith(color: Colors.red)));
+      return Center(
+          child: Text(_loadError, textAlign: TextAlign.center, style: _cellStyle.copyWith(color: Colors.red)));
     }
     if (!_loaded) return const Center(child: CircularProgressIndicator());
     if (_tab == JobTab.log) return _logList();
@@ -394,7 +410,8 @@ class _TicketingPageState extends State<TicketingPage>
     final today = (widget.today ?? DateTime.now)();
     final overdue = PageLogic.isOverdue(j, today);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text(j.jobName, maxLines: 1, overflow: TextOverflow.ellipsis, style: _cellStyle.copyWith(fontWeight: FontWeight.w600)),
+      Text(j.jobName,
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: _cellStyle.copyWith(fontWeight: FontWeight.w600)),
       const SizedBox(height: 2),
       Row(children: [
         if (j.isRemake) ...[_chip('Remake', Colors.deepPurpleAccent), const SizedBox(width: 6)],
@@ -466,7 +483,9 @@ class _TicketingPageState extends State<TicketingPage>
   Widget _unclaimButton(Job j) => _iconAction(
         key: Key('unclaim-${j.jobId}'),
         icon: Icons.person_remove_outlined,
-        tooltip: _mayUnclaim(j) ? (j.isClaimedBy(me.uid) ? 'Unclaim' : 'Remove someone') : 'Only people on this job or an admin can unclaim',
+        tooltip: _mayUnclaim(j)
+            ? (j.isClaimedBy(me.uid) ? 'Unclaim' : 'Remove someone')
+            : 'Only people on this job or an admin can unclaim',
         enabled: _mayUnclaim(j) && !_busy.contains(j.jobId),
         onTap: () => _unclaim(j),
       );
@@ -480,7 +499,8 @@ class _TicketingPageState extends State<TicketingPage>
         style: FilledButton.styleFrom(backgroundColor: _accent, foregroundColor: Colors.white),
         onPressed: mine || _busy.contains(j.jobId) ? null : () => _claim(j),
         child: _busy.contains(j.jobId)
-            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+            ? const SizedBox(
+                width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
             : Text(mine ? 'Claimed' : 'Claim'),
       ),
     );

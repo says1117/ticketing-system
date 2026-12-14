@@ -20,6 +20,51 @@ class FormStyle {
   TextStyle get text =>
       (theme.primaryTextTheme.bodyMedium ?? theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(fontSize: 14);
   TextStyle get muted => text.copyWith(color: theme.hintColor, fontSize: 13);
+
+  // dropdown menus in the page's colors: the card color behind the options,
+  // and the accent on the focused border, the arrow, the hover highlight and
+  // the current option
+  MenuStyle get menu => MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(theme.cardColor),
+        surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+      );
+  // the calendar in the same colors: the card color behind it and the accent
+  // on today, the picked day and the buttons (instead of material's purple)
+  ThemeData get datePicker {
+    final text = this.text.color ?? Colors.white;
+    return theme.copyWith(
+      colorScheme: theme.colorScheme.copyWith(
+        primary: accent,
+        onPrimary: Colors.white,
+        surface: theme.cardColor,
+        onSurface: text,
+        onSurfaceVariant: theme.hintColor,
+        surfaceTint: Colors.transparent,
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: theme.cardColor,
+        surfaceTintColor: Colors.transparent,
+        headerForegroundColor: text,
+        dividerColor: theme.dividerColor.withValues(alpha: 0.22),
+        todayForegroundColor: WidgetStateProperty.resolveWith(
+            (s) => s.contains(WidgetState.selected) ? Colors.white : accent),
+        todayBorder: BorderSide(color: accent),
+      ),
+      textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: accent)),
+    );
+  }
+
+  InputDecorationTheme get dropdownInput => InputDecorationTheme(
+        border: const OutlineInputBorder(),
+        focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: accent, width: 2)),
+        suffixIconColor: accent,
+        isDense: true,
+      );
+  ButtonStyle menuEntry({required bool current}) => ButtonStyle(
+        foregroundColor: WidgetStatePropertyAll(current ? accent : text.color),
+        textStyle: WidgetStatePropertyAll(current ? text.copyWith(fontWeight: FontWeight.w600) : text),
+        overlayColor: WidgetStatePropertyAll(accent.withValues(alpha: 0.18)),
+      );
 }
 
 // "Name *" with a red star, the field, and a red message under it
@@ -92,9 +137,15 @@ class RequesterPicker extends StatelessWidget {
         requestFocusOnTap: true,
         textStyle: style.text,
         menuHeight: 320,
-        inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder(), isDense: true),
+        inputDecorationTheme: style.dropdownInput,
+        menuStyle: style.menu,
         dropdownMenuEntries: [
-          for (final e in sorted) DropdownMenuEntry(value: e.key, label: e.key == me ? '${e.value} (you)' : e.value),
+          for (final e in sorted)
+            DropdownMenuEntry(
+              value: e.key,
+              label: e.key == me ? '${e.value} (you)' : e.value,
+              style: style.menuEntry(current: e.key == value),
+            ),
         ],
         onSelected: (v) {
           if (v != null) onChanged(v);
@@ -130,6 +181,7 @@ class DueDateField extends StatelessWidget {
       firstDate: first,
       lastDate: DateTime(today.year + 3),
       helpText: 'Due date',
+      builder: (context, child) => Theme(data: FormStyle.of(context).datePicker, child: child!),
     );
     if (picked != null) onChanged(DateTime.utc(picked.year, picked.month, picked.day));
   }
@@ -179,10 +231,16 @@ class PriorityPicker extends StatelessWidget {
         width: box.maxWidth,
         initialSelection: value?.name ?? 'none',
         textStyle: style.text,
-        inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder(), isDense: true),
+        inputDecorationTheme: style.dropdownInput,
+        menuStyle: style.menu,
         dropdownMenuEntries: [
-          const DropdownMenuEntry(value: 'none', label: 'None'),
-          for (final p in JobPriority.values) DropdownMenuEntry(value: p.name, label: PageLogic.priorityLabel(p)),
+          DropdownMenuEntry(value: 'none', label: 'None', style: style.menuEntry(current: value == null)),
+          for (final p in JobPriority.values)
+            DropdownMenuEntry(
+              value: p.name,
+              label: PageLogic.priorityLabel(p),
+              style: style.menuEntry(current: p == value),
+            ),
         ],
         onSelected: (v) => onChanged(enumFromName(JobPriority.values, v)),
       ),
