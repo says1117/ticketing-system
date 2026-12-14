@@ -12,3 +12,8 @@ rules_test/*.log
 
 .impeccable.md
 .HANDOFF.md
+
+# local working notes, kept out of the repo
+DESIGN_REVIEW.md
+GETTING_STARTED.md
+HANDOFF.md
