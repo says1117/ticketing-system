@@ -309,6 +309,9 @@ class _TicketingPageState extends State<TicketingPage> with LiveTicketingState<T
         underline: const SizedBox(),
         dropdownColor: _theme.cardColor,
         iconEnabledColor: _accent,
+        // rounds the hover and focus highlight and the open menu, with room around the text
+        borderRadius: BorderRadius.circular(8),
+        padding: const EdgeInsets.only(left: 10, right: 4),
         // the closed button shows the plain label; the open menu marks the current option
         selectedItemBuilder: (_) => [
           for (final text in options.values) Align(alignment: Alignment.centerLeft, child: Text(text)),
